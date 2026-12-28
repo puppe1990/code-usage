@@ -1,11 +1,13 @@
-//! OpenCode Go plan limits from `opencode.ai/zen/go/v1/usage`, authenticated with the
-//! `opencode-go` key from `~/.local/share/opencode/auth.json` and cached for 5 minutes.
+//! OpenCode Go plan limits from `opencode.ai/zen/go/v1/usage`. OpenCode v2 keeps the live key
+//! in `opencode.db` (`credential`); `auth.json` is the v1 fallback. Cached for 5 minutes.
 
 use super::cache::LimitsCache;
 use super::limits_http::{self, get_bearer_json};
 use super::{CollectError, OpenCodeGoLimits, OpenCodeGoWindow};
 use chrono::{DateTime, Utc};
+use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -31,27 +33,117 @@ pub fn usage_url() -> String {
     std::env::var("CODE_USAGE_OPENCODE_GO_URL").unwrap_or_else(|_| DEFAULT_USAGE_URL.to_string())
 }
 
-pub fn read_api_key(path: &Path) -> Result<String, CollectError> {
-    if !path.exists() {
-        return Err(CollectError::NotFound(path.display().to_string()));
-    }
-
-    let content = std::fs::read_to_string(path)
-        .map_err(|error| CollectError::Failed(format!("{}: {error}", path.display())))?;
-    let value: Value = serde_json::from_str(&content)
-        .map_err(|error| CollectError::Failed(format!("{}: {error}", path.display())))?;
-
-    let account = value.get("opencode-go").ok_or_else(|| {
-        CollectError::Failed(format!("{}: sem conta opencode-go", path.display()))
-    })?;
-
-    account
+fn json_key(value: &Value) -> Option<String> {
+    value
         .get("key")
-        .or_else(|| account.get("token"))
-        .and_then(|key| key.as_str())
+        .or_else(|| value.get("token"))
+        .and_then(Value::as_str)
         .filter(|key| !key.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| CollectError::Failed(format!("{}: sem api key", path.display())))
+}
+
+fn auth_keys(path: &Path) -> Vec<(bool, String)> {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&content) else {
+        return Vec::new();
+    };
+    ["opencode-go", "opencode"]
+        .into_iter()
+        .filter_map(|service| {
+            json_key(value.get(service)?).map(|key| (service == "opencode-go", key))
+        })
+        .collect()
+}
+
+fn db_keys(db: &Path) -> Vec<(bool, bool, String)> {
+    if !db.exists() {
+        return Vec::new();
+    }
+    let Ok(connection) = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return Vec::new();
+    };
+    let Ok(mut statement) = connection.prepare(
+        "SELECT integration_id, active, value FROM credential
+         WHERE integration_id IN ('opencode-go', 'opencode')",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    }) else {
+        return Vec::new();
+    };
+
+    rows.filter_map(|row| {
+        let (integration, active, value) = row.ok()?;
+        let parsed: Value = serde_json::from_str(&value).ok()?;
+        Some((
+            active == Some(1),
+            integration == "opencode-go",
+            json_key(&parsed)?,
+        ))
+    })
+    .collect()
+}
+
+fn unique_keys(keys: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    keys.into_iter()
+        .filter(|key| seen.insert(key.clone()))
+        .collect()
+}
+
+/// Live key first: active SQLite `opencode-go` / `opencode`, then `auth.json`, then inactive SQLite.
+fn candidate_keys(auth: &Path) -> Vec<String> {
+    let sqlite = db_keys(&auth.with_file_name("opencode.db"));
+    let file = auth_keys(auth);
+    let mut ordered = Vec::new();
+    for want_go in [true, false] {
+        for (active, go, key) in &sqlite {
+            if *active && *go == want_go {
+                ordered.push(key.clone());
+            }
+        }
+    }
+    for want_go in [true, false] {
+        for (go, key) in &file {
+            if *go == want_go {
+                ordered.push(key.clone());
+            }
+        }
+    }
+    for want_go in [true, false] {
+        for (active, go, key) in &sqlite {
+            if !*active && *go == want_go {
+                ordered.push(key.clone());
+            }
+        }
+    }
+    unique_keys(ordered)
+}
+
+fn missing_key(path: &Path) -> CollectError {
+    if path.exists() || path.with_file_name("opencode.db").exists() {
+        CollectError::Failed(format!("{}: sem api key", path.display()))
+    } else {
+        CollectError::NotFound(path.display().to_string())
+    }
+}
+
+pub fn read_api_key(path: &Path) -> Result<String, CollectError> {
+    candidate_keys(path)
+        .into_iter()
+        .next()
+        .ok_or_else(|| missing_key(path))
 }
 
 /// OpenCode credential the app bills against, shown on the panel avatar. The CLI stores no
@@ -123,6 +215,27 @@ pub fn fetch_limits(
     parse_usage(&body, now)
 }
 
+fn fetch_with_keys(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    auth: &Path,
+    now: DateTime<Utc>,
+) -> Result<OpenCodeGoLimits, CollectError> {
+    let keys = candidate_keys(auth);
+    if keys.is_empty() {
+        return Err(missing_key(auth));
+    }
+
+    let mut last = missing_key(auth);
+    for key in keys {
+        match fetch_limits(client, url, &key, now) {
+            Ok(limits) => return Ok(limits),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 /// Last fetched limits, however old; `None` before the first successful fetch.
 pub fn cached_limits() -> Option<OpenCodeGoLimits> {
     CACHE.last()
@@ -136,9 +249,8 @@ pub fn forget_limits() {
 /// Refreshes when the 5-minute cache is stale, keeping the last value on failure.
 pub fn refresh_cache() -> Option<OpenCodeGoLimits> {
     CACHE.refresh(CACHE_TTL, || {
-        let api_key = read_api_key(&auth_path()).ok()?;
         let client = limits_http::client().ok()?;
-        fetch_limits(&client, &usage_url(), &api_key, Utc::now()).ok()
+        fetch_with_keys(&client, &usage_url(), &auth_path(), Utc::now()).ok()
     })
 }
 
@@ -232,6 +344,74 @@ mod tests {
             read_api_key(&dir.path().join("missing.json")),
             Err(CollectError::NotFound(_))
         ));
+    }
+
+    fn write_credential_db(dir: &Path, rows: &[(&str, Option<i64>, &str)]) {
+        let db = dir.join("opencode.db");
+        let conn = rusqlite::Connection::open(&db).expect("create credential db");
+        conn.execute_batch(
+            "CREATE TABLE credential (
+                id TEXT PRIMARY KEY,
+                integration_id TEXT,
+                label TEXT NOT NULL,
+                value TEXT NOT NULL,
+                connector_id TEXT,
+                method_id TEXT,
+                active INTEGER,
+                time_created INTEGER NOT NULL,
+                time_updated INTEGER NOT NULL
+            );",
+        )
+        .expect("create credential table");
+        for (index, (integration, active, key)) in rows.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated)
+                 VALUES (?1, ?2, 'API key', ?3, ?4, 1, 1)",
+                rusqlite::params![
+                    format!("cred-{index}"),
+                    integration,
+                    format!(r#"{{"type":"key","key":"{key}"}}"#),
+                    active,
+                ],
+            )
+            .expect("insert credential");
+        }
+    }
+
+    #[test]
+    fn prefers_the_active_sqlite_opencode_key_over_stale_auth_json() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("auth.json");
+        fs::write(&path, fixture("auth.json")).expect("writes fixture");
+        write_credential_db(
+            dir.path(),
+            &[
+                ("opencode-go", None, "expired-go-key"),
+                ("opencode", Some(0), "expired-zen-key"),
+                ("opencode", Some(1), "oc-live-key"),
+            ],
+        );
+
+        assert_eq!(read_api_key(&path).expect("api key"), "oc-live-key");
+    }
+
+    #[test]
+    fn skips_an_expired_key_and_uses_the_next_one() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("auth.json");
+        fs::write(
+            &path,
+            r#"{"opencode-go":{"type":"api","key":"expired-go-key"},"opencode":{"type":"api","key":"live-zen-key"}}"#,
+        )
+        .expect("writes auth");
+        let base = test_server::spawn(vec![
+            (401, r#"{"error":{"code":"api_key_expired"}}"#.to_string()),
+            (200, fixture("usage.json")),
+        ]);
+
+        let limits = fetch_with_keys(&test_client(), &base, &path, fixed_now()).expect("limits");
+
+        assert_eq!(limits.rolling.expect("rolling window").percent, 11.0);
     }
 
     #[test]
