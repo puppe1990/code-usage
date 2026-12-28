@@ -31,20 +31,14 @@ pub fn refresh_and_publish(app: &AppHandle) {
     let snapshot = usage::snapshot(Local::now());
     publish(app, &snapshot);
 
-    let limits_before = |snapshot: &UsageSnapshot| {
-        snapshot
-            .providers
-            .iter()
-            .map(|provider| (provider.command_code.clone(), provider.open_code_go.clone()))
-            .collect::<Vec<_>>()
-    };
-    let before = limits_before(&snapshot);
+    let before = snapshot.providers.clone();
 
     usage::commandcode_api::refresh_cache();
     usage::opencode_go::refresh_cache();
+    usage::muse::refresh_cache();
 
     let refreshed = usage::snapshot(Local::now());
-    if limits_before(&refreshed) != before {
+    if refreshed.providers != before {
         publish(app, &refreshed);
     }
 }

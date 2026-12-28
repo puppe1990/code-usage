@@ -179,7 +179,7 @@ function toggleHarnessVisible(id: ProviderId, visible: boolean): void {
   if (visible) {
     hidden.delete(id);
   } else {
-    if (hidden.size >= 3) {
+    if (hidden.size >= DEFAULT_ORDER.length - 1) {
       render();
       return;
     }

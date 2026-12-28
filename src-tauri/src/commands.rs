@@ -164,8 +164,9 @@ pub fn switch_account(
     match provider {
         Provider::CommandCode => usage::commandcode_api::forget_limits(),
         Provider::OpenCode => usage::opencode_go::forget_limits(),
-        // Grok and Codex read the plan windows from what the CLI itself wrote: nothing is cached
-        Provider::Grok | Provider::Codex => {}
+        // Grok and Codex read the plan windows from what the CLI itself wrote; Muse keeps its
+        // own cache until the cookie export changes.
+        Provider::Grok | Provider::Codex | Provider::Muse => {}
     }
 
     let handle = app.clone();

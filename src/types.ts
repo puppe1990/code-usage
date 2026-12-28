@@ -1,4 +1,4 @@
-export type ProviderId = "commandCode" | "grok" | "openCode" | "codex";
+export type ProviderId = "commandCode" | "grok" | "openCode" | "codex" | "muse";
 
 export type PanelTab = "overview" | ProviderId;
 
@@ -79,7 +79,20 @@ export interface CodexLimits {
   fetchedAt: string;
 }
 
-export type FavoriteId = "grok" | "commandCode" | "openCode" | "codex";
+export interface MuseLimits {
+  plan?: string | null;
+  percentUsed?: number | null;
+  resetsAt?: string | null;
+  statusSubtitle?: string | null;
+  state?: string | null;
+  quotaStatus?: string | null;
+  topupBalance?: number | null;
+  topupTotal?: number | null;
+  topupRowLabel?: string | null;
+  fetchedAt: string;
+}
+
+export type FavoriteId = "grok" | "commandCode" | "openCode" | "codex" | "muse";
 
 export interface AccountEntry {
   name: string;
@@ -105,6 +118,7 @@ export interface ProviderUsage {
   commandCode?: CommandCodeLimits | null;
   openCodeGo?: OpenCodeGoLimits | null;
   codex?: CodexLimits | null;
+  muse?: MuseLimits | null;
 }
 
 export interface UsageSnapshot {

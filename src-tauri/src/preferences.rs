@@ -11,6 +11,7 @@ pub enum Favorite {
     CommandCode,
     OpenCode,
     Codex,
+    Muse,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,11 +23,12 @@ pub enum Theme {
     Translucent,
 }
 
-pub const DEFAULT_ORDER: [Favorite; 4] = [
+pub const DEFAULT_ORDER: [Favorite; 5] = [
     Favorite::CommandCode,
     Favorite::Grok,
     Favorite::OpenCode,
     Favorite::Codex,
+    Favorite::Muse,
 ];
 
 pub fn complete_order(order: &[Favorite]) -> Vec<Favorite> {
@@ -45,11 +47,12 @@ pub fn complete_order(order: &[Favorite]) -> Vec<Favorite> {
 }
 
 impl Favorite {
-    pub const ALL: [Favorite; 4] = [
+    pub const ALL: [Favorite; 5] = [
         Favorite::Grok,
         Favorite::CommandCode,
         Favorite::OpenCode,
         Favorite::Codex,
+        Favorite::Muse,
     ];
 
     pub fn label(self) -> &'static str {
@@ -58,6 +61,7 @@ impl Favorite {
             Favorite::CommandCode => "Command Code",
             Favorite::OpenCode => "OpenCode",
             Favorite::Codex => "Codex",
+            Favorite::Muse => "Muse",
         }
     }
 }
@@ -304,12 +308,35 @@ mod tests {
                 Favorite::Codex,
                 Favorite::CommandCode,
                 Favorite::OpenCode,
+                Favorite::Muse,
             ],
         };
 
         save(&path, &preferences).expect("saves preferences");
 
         assert_eq!(load(&path).order, preferences.order);
+    }
+
+    #[test]
+    fn completes_an_old_saved_order_with_muse_at_the_end() {
+        let dir = TempDir::new().expect("temp dir");
+        let path = dir.path().join("preferences.json");
+        fs::write(
+            &path,
+            r#"{"order":["grok","codex","commandCode","openCode"]}"#,
+        )
+        .expect("writes config");
+
+        assert_eq!(
+            load(&path).order,
+            vec![
+                Favorite::Grok,
+                Favorite::Codex,
+                Favorite::CommandCode,
+                Favorite::OpenCode,
+                Favorite::Muse,
+            ]
+        );
     }
 
     #[test]
