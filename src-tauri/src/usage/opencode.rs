@@ -1,5 +1,6 @@
-//! OpenCode SQLite database (`~/.local/share/opencode/opencode.db`, opened read-only): the
-//! `message` table holds a JSON payload with `cost` and `tokens` per message.
+//! OpenCode SQLite database (`~/.local/share/opencode/opencode.db`, opened read-only). v2 stores
+//! assistant turns in `session_message`; v1 used `message`. The JSON payload has `cost` and
+//! `tokens`.
 
 use super::{CollectError, TokenTotals, UsageRecord};
 use chrono::{DateTime, TimeZone, Utc};
@@ -23,8 +24,10 @@ pub fn db_path() -> PathBuf {
 
 pub fn parse_message_data(time_created_ms: i64, data: &str) -> Option<UsageRecord> {
     let value: serde_json::Value = serde_json::from_str(data).ok()?;
-    if value.get("role")?.as_str()? != "assistant" {
-        return None;
+    if let Some(role) = value.get("role").and_then(|role| role.as_str()) {
+        if role != "assistant" {
+            return None;
+        }
     }
 
     let tokens = value.get("tokens")?;
@@ -67,6 +70,30 @@ fn open_read_only(path: &Path) -> Result<Connection, CollectError> {
         .map_err(|error| CollectError::Failed(format!("{}: {error}", path.display())))
 }
 
+fn table_exists(connection: &Connection, name: &str) -> bool {
+    connection
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |_| Ok(()),
+        )
+        .is_ok()
+}
+
+fn collect_sql(connection: &Connection) -> Result<&'static str, CollectError> {
+    if table_exists(connection, "session_message") {
+        return Ok(
+            "SELECT `time_created`, `data` FROM `session_message` WHERE `type` = 'assistant' AND `time_created` >= ?1",
+        );
+    }
+    if table_exists(connection, "message") {
+        return Ok("SELECT `time_created`, `data` FROM `message` WHERE `time_created` >= ?1");
+    }
+    Err(CollectError::Failed(
+        "opencode.db sem tabela session_message nem message".to_string(),
+    ))
+}
+
 /// Reads messages newer than `since` from the database into one record list.
 pub fn collect(db: &Path, since: DateTime<Utc>) -> Result<Vec<UsageRecord>, CollectError> {
     if !db.exists() {
@@ -74,8 +101,9 @@ pub fn collect(db: &Path, since: DateTime<Utc>) -> Result<Vec<UsageRecord>, Coll
     }
 
     let connection = open_read_only(db)?;
+    let sql = collect_sql(&connection)?;
     let mut statement = connection
-        .prepare("SELECT `time_created`, `data` FROM `message` WHERE `time_created` >= ?1")
+        .prepare(sql)
         .map_err(|error| CollectError::Failed(format!("{}: {error}", db.display())))?;
 
     let rows = statement
@@ -214,6 +242,21 @@ mod tests {
     }
 
     #[test]
+    fn parses_v2_assistant_payload_without_role() {
+        let record = parse_message_data(
+            ts_ms("2026-09-17T12:00:00Z"),
+            r#"{"agent":"build","model":{"id":"deepseek-v4.1-flash","providerID":"opencode-go"},"cost":0.04,"tokens":{"input":456,"output":215,"reasoning":196,"cache":{"read":80,"write":0}}}"#,
+        )
+        .expect("v2 assistant usage");
+
+        assert_eq!(record.tokens.input, 456);
+        assert_eq!(record.tokens.output, 215);
+        assert_eq!(record.tokens.reasoning, 196);
+        assert_eq!(record.tokens.cache_read, 80);
+        assert!((record.cost_usd - 0.04).abs() < 1e-9);
+    }
+
+    #[test]
     fn aggregates_messages_from_fixture_db() {
         let dir = TempDir::new().unwrap();
         let db = fixture_db(dir.path());
@@ -253,5 +296,58 @@ mod tests {
         let missing = dir.path().join("nope.db");
         let error = collect(&missing, since()).expect_err("missing db");
         assert_eq!(error, CollectError::NotFound(missing.display().to_string()));
+    }
+
+    fn v2_fixture_db(dir: &Path) -> PathBuf {
+        let path = dir.join("opencode.db");
+        let conn = Connection::open(&path).expect("create v2 fixture db");
+        conn.execute_batch(
+            "CREATE TABLE `session_message` (
+                `id` text PRIMARY KEY,
+                `session_id` text NOT NULL,
+                `type` text NOT NULL,
+                `seq` integer NOT NULL,
+                `time_created` integer NOT NULL,
+                `time_updated` integer NOT NULL,
+                `data` text NOT NULL
+            );",
+        )
+        .expect("create v2 schema");
+        conn.execute(
+            "INSERT INTO `session_message` (`id`,`session_id`,`type`,`seq`,`time_created`,`time_updated`,`data`)
+             VALUES (?1, 'ses_test', ?2, 1, ?3, ?3, ?4)",
+            params![
+                "msg_today",
+                "assistant",
+                ts_ms("2026-09-17T12:00:00Z"),
+                r#"{"cost":0.12,"tokens":{"input":1000,"output":100,"reasoning":20,"cache":{"read":500,"write":0}}}"#,
+            ],
+        )
+        .expect("insert v2 assistant");
+        conn.execute(
+            "INSERT INTO `session_message` (`id`,`session_id`,`type`,`seq`,`time_created`,`time_updated`,`data`)
+             VALUES (?1, 'ses_test', ?2, 2, ?3, ?3, ?4)",
+            params![
+                "msg_user",
+                "user",
+                ts_ms("2026-09-17T12:30:00Z"),
+                r#"{"content":[]}"#,
+            ],
+        )
+        .expect("insert v2 user");
+        drop(conn);
+        path
+    }
+
+    #[test]
+    fn aggregates_messages_from_v2_session_message_table() {
+        let dir = TempDir::new().unwrap();
+        let db = v2_fixture_db(dir.path());
+
+        let records = collect(&db, since()).expect("collect from v2 db");
+
+        assert_eq!(records.len(), 1, "user rows are skipped");
+        assert!((records[0].cost_usd - 0.12).abs() < 1e-9);
+        assert_eq!(records[0].tokens.input, 1000);
     }
 }
