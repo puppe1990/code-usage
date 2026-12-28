@@ -126,6 +126,38 @@ const snapshot: UsageSnapshot = {
         fetchedAt: new Date().toISOString(),
       },
     },
+    {
+      provider: "muse",
+      status: { state: "ok" },
+      today: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      last7d: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      last30d: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      lastRecordAt: new Date().toISOString(),
+      muse: {
+        plan: "Muse Free",
+        percentUsed: 30,
+        resetsAt: resetAt,
+        statusSubtitle: "Weekly limit resets on Jan 2",
+        state: "METERED",
+        quotaStatus: "SUFFICIENT",
+        topupBalance: 0,
+        topupTotal: 0,
+        topupRowLabel: "Additional tokens",
+        fetchedAt: new Date().toISOString(),
+      },
+    },
   ],
 };
 
@@ -266,6 +298,34 @@ describe("panelHtml", () => {
     expect(codex).toContain("1.9k tokens");
   });
 
+  it("renders the Muse weekly window without a Custo row", () => {
+    const muse = panelHtml(snapshot).split('<section class="card"').slice(1)[4];
+
+    expect(muse).toContain('<span class="card-plan">Muse Free</span>');
+    expect(muse).toContain("30% do período semanal");
+    expect(muse).toContain('class="limit-bar"><div class="limit-fill" style="width:30.0%');
+    expect(muse).toContain("reseta em");
+    expect(muse).not.toContain('class="cost-toggle"');
+    expect(muse).not.toContain('class="card-body"');
+  });
+
+  it("reports missing Muse usage data and extra tokens", () => {
+    const bare = structuredClone(snapshot);
+    delete bare.providers[4].muse;
+    delete bare.providers[4].lastRecordAt;
+    expect(panelHtml(bare)).toContain("sem dados");
+
+    const unused = structuredClone(snapshot);
+    unused.providers[4].muse!.percentUsed = null;
+    expect(panelHtml(unused)).toContain("Uso semanal não informado");
+
+    const topup = structuredClone(snapshot);
+    topup.providers[4].muse!.topupBalance = 1200;
+    topup.providers[4].muse!.topupRowLabel = "Tokens adicionais";
+    expect(panelHtml(topup)).toContain("Tokens adicionais");
+    expect(panelHtml(topup)).toContain("1.200");
+  });
+
   it("recognizes the active account when it omits the weekly percentage", () => {
     const switched = structuredClone(snapshot);
     switched.providers[1].grok!.creditUsagePercent = null;
@@ -282,14 +342,14 @@ describe("panelHtml", () => {
     const html = panelHtml(snapshot);
     const cards = html.split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(5);
     for (const markup of cards) {
       expect(markup).toMatch(/<h2><svg [^>]*class="provider-logo"/);
     }
-    expect(html.match(/class="provider-logo"/g) ?? []).toHaveLength(4);
+    expect(html.match(/class="provider-logo"/g) ?? []).toHaveLength(5);
   });
 
-  it("renders one account switch per harness, with the plan in the tooltip", () => {
+  it("renders one account switch per harness that has an account, with the plan in the tooltip", () => {
     const html = panelHtml(snapshot);
 
     expect(html.match(/class="account"/g) ?? []).toHaveLength(4);
@@ -400,10 +460,12 @@ describe("panelHtml", () => {
     });
     const grok = panelHtml(snapshot, null, new Set(), false, { provider: "grok", accounts: [] });
     const codex = panelHtml(snapshot, null, new Set(), false, { provider: "codex", accounts: [] });
+    const muse = panelHtml(snapshot, null, new Set(), false, { provider: "muse", accounts: [] });
 
     expect(commandCode).toContain("use ccs save &lt;nome&gt;");
     expect(grok).toContain("nenhum perfil salvo em ~/.grok/accounts");
     expect(codex).toContain("use codex-auth login");
+    expect(muse).toContain("muse-cli auth export");
   });
 
   it("surfaces a switch failure inside the menu", () => {
@@ -440,24 +502,25 @@ describe("panelHtml", () => {
     expect(expanded.match(/class="cost-toggle"[^>]*aria-expanded="true"/g) ?? []).toHaveLength(1);
   });
 
-  it("keeps the totals inside the collapsible body of each card", () => {
+  it("keeps the totals inside the collapsible body of each card that has local data", () => {
     const cards = panelHtml(snapshot).split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(4);
-    for (const markup of cards) {
+    expect(cards).toHaveLength(5);
+    for (const markup of cards.slice(0, 4)) {
       const body = markup.slice(markup.indexOf('<div class="card-body">'));
 
       expect(body).toContain("hoje");
       expect(body).toContain("7 dias");
       expect(body).toContain("30 dias");
     }
+    expect(cards[4]).not.toContain('<div class="card-body">');
   });
 
   it("puts Custo on its own row, after the plan limits", () => {
     const cards = panelHtml(snapshot).split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(4);
-    for (const markup of cards) {
+    expect(cards).toHaveLength(5);
+    for (const markup of cards.slice(0, 4)) {
       const head = markup.slice(0, markup.indexOf("cost-toggle"));
       const custoAt = markup.indexOf('class="cost-toggle"');
       const bodyAt = markup.indexOf('class="card-body"');
@@ -490,9 +553,10 @@ describe("panelHtml", () => {
     expect(html).toContain('data-tab="grok"');
     expect(html).toContain('data-tab="openCode"');
     expect(html).toContain('data-tab="codex"');
+    expect(html).toContain('data-tab="muse"');
     expect(html).toContain('class="tab active" data-tab="overview"');
     expect(html).not.toContain('class="panel-title"');
-    expect(html.split('<section class="card"').slice(1)).toHaveLength(4);
+    expect(html.split('<section class="card"').slice(1)).toHaveLength(5);
   });
 
   it("shows only the selected harness on its tab", () => {
@@ -508,14 +572,14 @@ describe("panelHtml", () => {
   it("puts the plan on the same row as the updated time, like CodexBar", () => {
     const html = panelHtml(snapshot);
     const cards = html.split('<section class="card"').slice(1);
-    const [command, grok, openCode, codex] = cards.map((markup) =>
+    const [command, grok, openCode, codex, muse] = cards.map((markup) =>
       markup.slice(
         0,
         markup.indexOf('class="limit"') === -1 ? markup.length : markup.indexOf('class="limit"'),
       ),
     );
 
-    for (const head of [command, grok, openCode, codex]) {
+    for (const head of [command, grok, openCode, codex, muse]) {
       const title = head.slice(head.indexOf("card-title-row"), head.indexOf("card-sub"));
       const sub = head.slice(head.indexOf("card-sub"));
 
@@ -528,6 +592,7 @@ describe("panelHtml", () => {
     expect(grok).toContain('<span class="card-plan">SuperGrok</span>');
     expect(openCode).toContain('<span class="card-plan">OpenCode Go</span>');
     expect(codex).toContain('<span class="card-plan">plus</span>');
+    expect(muse).toContain('<span class="card-plan">Muse Free</span>');
   });
 
   it("puts the weekly heading above the bar and keeps SuperGrok out of that line", () => {
@@ -562,6 +627,7 @@ describe("panelHtml", () => {
     expect(html).toContain('data-visible="grok"');
     expect(html).toContain('data-visible="openCode"');
     expect(html).toContain('data-visible="codex"');
+    expect(html).toContain('data-visible="muse"');
   });
 
   it("offers Dark, Light and Translúcido in Settings", () => {
@@ -599,7 +665,7 @@ describe("panelHtml", () => {
     const html = panelHtml(snapshot, null, new Set(), false, null, "overview", true);
 
     expect(html).toContain("Ordem");
-    for (const id of ["commandCode", "grok", "openCode", "codex"]) {
+    for (const id of ["commandCode", "grok", "openCode", "codex", "muse"]) {
       expect(html).toContain(`data-move="up" data-provider="${id}"`);
       expect(html).toContain(`data-move="down" data-provider="${id}"`);
     }
@@ -616,14 +682,15 @@ describe("panelHtml", () => {
 
   it("moves a harness to another slot in the order", () => {
     expect(
-      moveHarnessTo(["commandCode", "grok", "openCode", "codex"], "commandCode", "openCode"),
-    ).toEqual(["grok", "openCode", "commandCode", "codex"]);
-    expect(moveHarnessTo(["commandCode", "grok", "openCode", "codex"], "codex", "grok")).toEqual([
-      "commandCode",
-      "codex",
-      "grok",
-      "openCode",
-    ]);
+      moveHarnessTo(
+        ["commandCode", "grok", "openCode", "codex", "muse"],
+        "commandCode",
+        "openCode",
+      ),
+    ).toEqual(["grok", "openCode", "commandCode", "codex", "muse"]);
+    expect(
+      moveHarnessTo(["commandCode", "grok", "openCode", "codex", "muse"], "codex", "grok"),
+    ).toEqual(["commandCode", "codex", "grok", "openCode", "muse"]);
   });
 
   it("reorders tabs and Overview cards from the settings order", () => {
@@ -644,8 +711,8 @@ describe("panelHtml", () => {
       (match) => match[1],
     );
 
-    expect(tabs).toEqual(["overview", "grok", "codex", "commandCode", "openCode"]);
-    expect(cards).toEqual(["grok", "codex", "commandCode", "openCode"]);
+    expect(tabs).toEqual(["overview", "grok", "codex", "commandCode", "openCode", "muse"]);
+    expect(cards).toEqual(["grok", "codex", "commandCode", "openCode", "muse"]);
   });
 
   it("hides a harness from Overview and from the tabs", () => {
@@ -664,16 +731,16 @@ describe("panelHtml", () => {
     expect(html).not.toContain('data-provider="grok"');
     expect(html).toContain('data-tab="commandCode"');
     expect(html).toContain('data-provider="commandCode"');
-    expect(html.split('<section class="card"').slice(1)).toHaveLength(3);
+    expect(html.split('<section class="card"').slice(1)).toHaveLength(4);
   });
 
   it("renders one star per harness in the card header", () => {
     const html = panelHtml(snapshot, null);
 
-    for (const id of ["grok", "commandCode", "openCode", "codex"]) {
+    for (const id of ["grok", "commandCode", "openCode", "codex", "muse"]) {
       expect(html).toContain(`data-favorite="${id}"`);
     }
-    expect(html.match(/class="star/g) ?? []).toHaveLength(4);
+    expect(html.match(/class="star/g) ?? []).toHaveLength(5);
     expect(html).not.toContain('class="star active"');
   });
 

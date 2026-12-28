@@ -118,6 +118,18 @@ fn codex_values(snapshot: &UsageSnapshot) -> Vec<String> {
     }
 }
 
+/// Muse CLI exposes one weekly subscription window and records no local cost to fall back to.
+fn muse_values(snapshot: &UsageSnapshot) -> Vec<String> {
+    provider(snapshot, Provider::Muse)
+        .filter(|usage| matches!(usage.status, ProviderStatus::Ok))
+        .and_then(|usage| usage.muse.as_ref())
+        .and_then(|limits| limits.percent_used)
+        .map_or_else(
+            || vec![placeholder()],
+            |value| vec![window_value("W", value)],
+        )
+}
+
 /// `5h` for the five-hour window, `W` for the weekly one and `M` for the monthly one; a window
 /// the CLI sent without a length keeps the label of its slot.
 fn window_label(window_minutes: Option<i64>, fallback: &str) -> &str {
@@ -148,6 +160,7 @@ fn value_for(snapshot: &UsageSnapshot, favorite: Favorite) -> Vec<String> {
         Favorite::CommandCode => command_code_values(snapshot),
         Favorite::OpenCode => open_code_values(snapshot),
         Favorite::Codex => codex_values(snapshot),
+        Favorite::Muse => muse_values(snapshot),
     }
 }
 
@@ -288,6 +301,7 @@ mod tests {
             command_code: None,
             open_code_go: None,
             codex: None,
+            muse: None,
         }
     }
 
@@ -472,6 +486,39 @@ mod tests {
             "–",
             "a rollout records no price to fall back to"
         );
+    }
+
+    #[test]
+    fn renders_the_muse_weekly_percentage() {
+        let mut muse = provider(Provider::Muse, ProviderStatus::Ok, 0.0, None);
+        muse.muse = Some(crate::usage::MuseLimits {
+            plan: Some("Muse Free".to_string()),
+            percent_used: Some(30.0),
+            resets_at: None,
+            status_subtitle: None,
+            state: None,
+            quota_status: None,
+            topup_balance: None,
+            topup_total: None,
+            topup_row_label: None,
+            fetched_at: Utc.with_ymd_and_hms(2026, 9, 17, 15, 0, 0).unwrap(),
+        });
+
+        let snapshot = snapshot(vec![muse]);
+
+        assert_eq!(format_title(&snapshot, Some(Favorite::Muse)), "W 30%");
+    }
+
+    #[test]
+    fn muse_without_limits_renders_a_placeholder() {
+        let snapshot = snapshot(vec![provider(
+            Provider::Muse,
+            ProviderStatus::Ok,
+            0.0,
+            None,
+        )]);
+
+        assert_eq!(format_title(&snapshot, Some(Favorite::Muse)), "–");
     }
 
     #[test]

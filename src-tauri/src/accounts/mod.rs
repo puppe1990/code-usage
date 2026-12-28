@@ -29,6 +29,9 @@ pub fn list(provider: Provider) -> Result<Vec<Account>, String> {
         Provider::Grok => grok::list(),
         Provider::OpenCode => opencode::list(),
         Provider::Codex => codex::list(),
+        Provider::Muse => {
+            Err("Muse não tem troca de conta — rode muse-cli auth export".to_string())
+        }
     }
 }
 
@@ -39,6 +42,9 @@ pub fn switch(provider: Provider, name: &str) -> Result<(), String> {
         Provider::Grok => grok::switch(name),
         Provider::OpenCode => opencode::switch(name),
         Provider::Codex => codex::switch(name),
+        Provider::Muse => {
+            Err("Muse não tem troca de conta — rode muse-cli auth export".to_string())
+        }
     }
 }
 

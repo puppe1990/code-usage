@@ -18,7 +18,9 @@ concurrency:
 jobs:
   rust:
     name: fmt, clippy e testes
-    runs-on: macos-latest
+    # macos-latest is the arm64 image, which has been starved of hosted capacity; the Intel image
+    # is still available and runs the same macOS-only code and tests.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

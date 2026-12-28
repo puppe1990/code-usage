@@ -1,0 +1,5 @@
+# Netscape HTTP Cookie File
+.muse.ai	TRUE	/	TRUE	4102444800	hatch_sess	sess-value
+muse.ai	FALSE	/	TRUE	4102444800	hatch_gw	gw-value
+.muse.ai	TRUE	/	TRUE	1	expired	old-value
+.example.com	TRUE	/	TRUE	4102444800	other	ignored-value

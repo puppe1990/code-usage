@@ -270,8 +270,10 @@ mod tests {
     fn switching_copies_the_snapshot_and_marks_the_registry() {
         let dir = TempDir::new().expect("temp dir");
         let auth = store(&dir);
+        let before = Utc::now().timestamp();
 
         switch_at(&auth, "trabalho@empresa.com").expect("switches");
+        let after = Utc::now().timestamp();
 
         assert_eq!(
             live_token(&auth),
@@ -283,9 +285,12 @@ mod tests {
             json!("user-work::acct-work")
         );
         assert!(registry(&auth)["active_account_activated_at_ms"].is_number());
-        assert_eq!(
-            registry(&auth)["accounts"][1]["last_used_at"],
-            json!(Utc::now().timestamp())
+        let last_used = registry(&auth)["accounts"][1]["last_used_at"]
+            .as_i64()
+            .expect("last_used_at number");
+        assert!(
+            (before..=after).contains(&last_used),
+            "last_used_at {last_used} should fall between {before} and {after}"
         );
 
         assert_eq!(

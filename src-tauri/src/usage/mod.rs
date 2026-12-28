@@ -8,6 +8,7 @@ pub mod commandcode_api;
 mod commandcode_payload;
 pub mod grok;
 mod limits_http;
+pub mod muse;
 pub mod opencode;
 pub mod opencode_go;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub enum Provider {
     Grok,
     OpenCode,
     Codex,
+    Muse,
 }
 
 impl Provider {
@@ -34,6 +36,7 @@ impl Provider {
             Provider::Grok => "Grok",
             Provider::OpenCode => "OpenCode",
             Provider::Codex => "Codex",
+            Provider::Muse => "Muse",
         }
     }
 }
@@ -193,12 +196,29 @@ pub struct OpenCodeGoLimits {
     pub fetched_at: DateTime<Utc>,
 }
 
+/// Muse CLI (muse.ai personal agent) subscription usage: a single weekly percentage and reset.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MuseLimits {
+    pub plan: Option<String>,
+    pub percent_used: Option<f64>,
+    pub resets_at: Option<DateTime<Utc>>,
+    pub status_subtitle: Option<String>,
+    pub state: Option<String>,
+    pub quota_status: Option<String>,
+    pub topup_balance: Option<f64>,
+    pub topup_total: Option<f64>,
+    pub topup_row_label: Option<String>,
+    pub fetched_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ProviderLimits {
     pub grok: Option<GrokLimits>,
     pub command_code: Option<CommandCodeLimits>,
     pub open_code_go: Option<OpenCodeGoLimits>,
     pub codex: Option<CodexLimits>,
+    pub muse: Option<MuseLimits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -221,6 +241,8 @@ pub struct ProviderUsage {
     pub open_code_go: Option<OpenCodeGoLimits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codex: Option<CodexLimits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muse: Option<MuseLimits>,
 }
 
 impl ProviderUsage {
@@ -245,6 +267,7 @@ impl ProviderUsage {
             command_code: limits.command_code,
             open_code_go: limits.open_code_go,
             codex: limits.codex,
+            muse: limits.muse,
         }
     }
 
@@ -262,6 +285,7 @@ impl ProviderUsage {
             command_code: None,
             open_code_go: None,
             codex: None,
+            muse: None,
         }
     }
 }
@@ -282,6 +306,7 @@ pub fn snapshot(now: DateTime<Local>) -> UsageSnapshot {
             grok_usage(now),
             open_code_usage(now),
             codex_usage(now),
+            muse_usage(now),
         ],
     }
 }
@@ -348,6 +373,39 @@ fn open_code_usage(now: DateTime<Local>) -> ProviderUsage {
     }
 }
 
+/// Muse card: only the subscription plan usage lives online (muse-cli records no local tokens).
+fn muse_usage(now: DateTime<Local>) -> ProviderUsage {
+    let path = muse::cookies_path();
+    if !path.exists() {
+        return ProviderUsage::unavailable(
+            Provider::Muse,
+            CollectError::NotFound(path.display().to_string()),
+            None,
+        );
+    }
+
+    if let Some(limits) = muse::cached_limits() {
+        let mut usage = ProviderUsage::from_records(
+            Provider::Muse,
+            None,
+            &[],
+            now,
+            ProviderLimits {
+                muse: Some(limits.clone()),
+                ..ProviderLimits::default()
+            },
+        );
+        usage.last_record_at = Some(limits.fetched_at);
+        return usage;
+    }
+
+    if let Some(message) = muse::last_error() {
+        return ProviderUsage::unavailable(Provider::Muse, CollectError::Failed(message), None);
+    }
+
+    ProviderUsage::from_records(Provider::Muse, None, &[], now, ProviderLimits::default())
+}
+
 /// Codex card: the rollout files carry both the turn tokens and the plan windows the CLI last saw.
 fn codex_usage(now: DateTime<Local>) -> ProviderUsage {
     let since = window::start_of_day(now) - Duration::days(31);
@@ -378,6 +436,7 @@ mod smoke_tests {
     fn prints_snapshot_from_real_data() {
         commandcode_api::refresh_cache();
         opencode_go::refresh_cache();
+        muse::refresh_cache();
         let snapshot = snapshot(Local::now());
 
         for usage in &snapshot.providers {
@@ -438,6 +497,15 @@ mod smoke_tests {
                         .and_then(|window| window.window_minutes)
                         .unwrap_or(-1),
                     limits.monthly.as_ref().map(|window| window.percent_used),
+                );
+            }
+            if let Some(limits) = &usage.muse {
+                println!(
+                    "  muse: plan={:?} {:?}% resets_at={:?} subtitle={:?}",
+                    limits.plan,
+                    limits.percent_used,
+                    limits.resets_at.map(|reset| reset.to_rfc3339()),
+                    limits.status_subtitle,
                 );
             }
         }

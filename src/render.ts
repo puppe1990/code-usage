@@ -1,9 +1,11 @@
 import codexMark from "../src-tauri/icons/codex.svg?raw";
 import commandCodeMark from "../src-tauri/icons/command-code.svg?raw";
 import grokMark from "../src-tauri/icons/grok.svg?raw";
+import museMark from "../src-tauri/icons/muse.svg?raw";
 import openCodeMark from "../src-tauri/icons/opencode.svg?raw";
 import {
   formatCost,
+  formatNumber,
   formatPercent,
   formatRelativeTime,
   formatResetCountdown,
@@ -16,6 +18,7 @@ import type {
   CodexWindow,
   CommandCodeLimits,
   FavoriteId,
+  MuseLimits,
   OpenCodeGoLimits,
   Appearance,
   PanelTab,
@@ -31,6 +34,7 @@ const PROVIDER_LABEL: Record<ProviderUsage["provider"], string> = {
   grok: "Grok",
   openCode: "OpenCode",
   codex: "Codex",
+  muse: "Muse",
 };
 
 const PROVIDER_MARK: Record<ProviderUsage["provider"], string> = {
@@ -38,9 +42,10 @@ const PROVIDER_MARK: Record<ProviderUsage["provider"], string> = {
   grok: grokMark.trim(),
   openCode: openCodeMark.trim(),
   codex: codexMark.trim(),
+  muse: museMark.trim(),
 };
 
-export const DEFAULT_ORDER: ProviderId[] = ["commandCode", "grok", "openCode", "codex"];
+export const DEFAULT_ORDER: ProviderId[] = ["commandCode", "grok", "openCode", "codex", "muse"];
 
 const TAB_LABEL: Record<PanelTab, string> = {
   overview: "Overview",
@@ -48,6 +53,7 @@ const TAB_LABEL: Record<PanelTab, string> = {
   grok: "Grok",
   openCode: "Open",
   codex: "Codex",
+  muse: "Muse",
 };
 
 export function harnessOrder(order: readonly ProviderId[] = []): ProviderId[] {
@@ -162,6 +168,7 @@ function accountDetail(usage: ProviderUsage): string | null {
   if (usage.provider === "commandCode") return usage.commandCode?.plan ?? null;
   if (usage.provider === "grok") return usage.grok?.tier ?? null;
   if (usage.provider === "codex") return usage.codex?.plan ?? null;
+  if (usage.provider === "muse") return usage.muse?.plan ?? null;
   return null;
 }
 
@@ -188,6 +195,7 @@ const ACCOUNT_HINT: Record<ProviderId, string> = {
   grok: "nenhum perfil salvo em ~/.grok/accounts",
   openCode: "nenhuma conta Go salva — use ocgs save <nome>",
   codex: "nenhuma conta salva — use codex-auth login",
+  muse: "o login é o cookies.txt do muse-cli — rode muse-cli auth export",
 };
 
 function accountItem(provider: ProviderId, account: AccountEntry, disabled: boolean): string {
@@ -402,6 +410,35 @@ function codexSection(limits: CodexLimits): string {
     </div>`;
 }
 
+function museSection(limits: MuseLimits): string {
+  const percent = limits.percentUsed;
+  const reset = limits.resetsAt
+    ? formatResetCountdown(limits.resetsAt)
+    : (limits.statusSubtitle ?? "");
+  if (percent === null || percent === undefined) {
+    return `
+    <div class="limit">
+      <div class="limit-heading">
+        <span>Uso semanal não informado</span>
+        <span>${escapeHtml(reset)}</span>
+      </div>
+    </div>`;
+  }
+  const topup =
+    limits.topupBalance && limits.topupBalance > 0
+      ? `<div class="limit-heading"><span>${escapeHtml(limits.topupRowLabel ?? "Tokens adicionais")}</span><span>${formatNumber(limits.topupBalance)}</span></div>`
+      : "";
+  return `
+    <div class="limit">
+      <div class="limit-heading">
+        <span>${formatPercent(percent)} do período semanal</span>
+        <span>${escapeHtml(reset)}</span>
+      </div>
+      ${limitBar(percent)}
+      ${topup}
+    </div>`;
+}
+
 function statusNotice(usage: ProviderUsage): string {
   if (usage.status.state === "notFound") {
     return `<div class="notice">não encontrado em ${usage.status.path}</div>`;
@@ -420,6 +457,7 @@ function planLabel(usage: ProviderUsage): string | null {
   if (usage.grok?.tier) return usage.grok.tier;
   if (usage.openCodeGo) return "OpenCode Go";
   if (usage.codex?.plan) return usage.codex.plan;
+  if (usage.muse?.plan) return usage.muse.plan;
   return null;
 }
 
@@ -435,6 +473,7 @@ function card(
   draggable: boolean,
 ): string {
   const showCost = usage.provider !== "grok" && usage.provider !== "codex";
+  const showLocalRows = usage.provider !== "muse";
   const isExpanded = expanded.has(usage.provider);
   const updated = usage.lastRecordAt
     ? `atualizado ${formatRelativeTime(usage.lastRecordAt)}`
@@ -461,13 +500,17 @@ function card(
       ${usage.commandCode ? commandCodeSection(usage.commandCode) : ""}
       ${usage.openCodeGo ? openCodeGoSection(usage.openCodeGo) : ""}
       ${usage.codex ? codexSection(usage.codex) : ""}
+      ${usage.muse ? museSection(usage.muse) : ""}
       ${grokSection(usage)}
-      ${costToggle(usage.provider, isExpanded)}
-      <div class="card-body">
+      ${
+        showLocalRows
+          ? `${costToggle(usage.provider, isExpanded)}<div class="card-body">
         ${rows(usage.today, showCost, "hoje")}
         ${rows(usage.last7d, showCost, "7 dias")}
         ${rows(usage.last30d, showCost, "30 dias")}
-      </div>
+      </div>`
+          : ""
+      }
     </section>`;
 }
 
