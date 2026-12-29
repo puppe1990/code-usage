@@ -3,8 +3,9 @@
 ## Goal
 
 Add **Gemini** (the signed-in gemini.google.com session in Brave) as a sixth harness in Code Usage.
-The card shows the short ~5h compute meter from `CheckGeminiQuota` (`qpEbW`); when starred, the menu
-bar shows `5h <percent>%`.
+The card shows the short ~5h compute meter from `CheckGeminiQuota` (`qpEbW`) and the official
+`/usage` weekly bar from `jSf9Qc`; when starred, the menu bar shows `5h <percent>%` and, when the
+weekly hop returns, `5h <percent>% · W <percent>%`.
 
 Gemini records no local tokens or cost, so there is no **Custo** row — only the web quota.
 
@@ -24,7 +25,7 @@ Stdout is one JSON object, the same shape as the MCP tool `gemini_usage`:
 - `percent_used`, `used`, `remaining`, `limit`
 - `resets_at` (ISO-8601 UTC), `resets_at_unix`
 - `window` (`short` | `weekly`)
-- `weekly` (null in v1; ignored)
+- `weekly` (object from `jSf9Qc` kind 2, or null when that hop fails)
 
 The CLI retries RPC 7 once after recreating the client. It never prints cookies, `SID`, `HSID`,
 `SAPISID`, `OSID`, `at`, or `PSID`. Exit 0 on success; non-zero with a short stderr line.
@@ -46,10 +47,11 @@ Timeout 30s. Cache 5 minutes; keep the last valid value on failure.
 - `refresh.rs` — `gemini::refresh_cache()` with Muse / Command Code / OpenCode Go.
 - `preferences.rs` — `Favorite::Gemini` appended to `DEFAULT_ORDER` / `ALL`; `complete_order` fills it.
 - `accounts/` — no switcher (`Gemini não tem troca de conta — logue no Brave em gemini.google.com`).
-- Panel: `ProviderId` `"gemini"`, label/tab "Gemini", plan `Gemini web`, bar
-  `<n>% da janela de 5h` + `reseta em …`. No Custo, no badge.
-- Tray: `5h <percent>%` or `–`; mark `src-tauri/icons/gemini.svg` → `gemini.png` via
-  `scripts/generate-icons.mjs`.
+- Panel: `ProviderId` `"gemini"`, label/tab "Gemini", plan `Gemini web`. With weekly: heading
+  `<n>% do período semanal` + 5h `window-row`. Without weekly: `<n>% da janela de 5h`.
+  No Custo, no badge.
+- Tray: `5h <percent>%` or `5h <percent>% · W <percent>%` or `–`; mark
+  `src-tauri/icons/gemini.svg` → `gemini.png` via `scripts/generate-icons.mjs`.
 
 ## Error handling
 
@@ -63,12 +65,11 @@ Timeout 30s. Cache 5 minutes; keep the last valid value on failure.
 
 - MCP: `collect_quota` retries code 7; `_run` prints JSON; error omits secrets.
 - Rust: parse fixture JSON; fake `CODE_USAGE_GEMINI_CMD` script; timeout; missing command;
-  `tray_title` `5h 16%`; old saved order completed with Gemini.
-- `render.test.ts`: Gemini card has plan + 5h bar, no Custo; types compile.
+  `tray_title` `5h 16%` and `5h 16% · W 5%`; old saved order completed with Gemini.
+- `render.test.ts`: Gemini card has plan + 5h bar, weekly heading + 5h row, no Custo; types compile.
 
 ## Out of scope
 
-- Weekly `/usage` bar (`weekly` stays null in v1).
 - Gemini API-key quota.
 - Account switching.
 - Copying `quota.py` into Code Usage (AGPL stays in the Python process).

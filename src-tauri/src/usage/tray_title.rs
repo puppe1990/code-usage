@@ -118,16 +118,31 @@ fn codex_values(snapshot: &UsageSnapshot) -> Vec<String> {
     }
 }
 
-/// Gemini web exposes the short ~5h compute meter and records no local cost to fall back to.
+/// Gemini web exposes the short ~5h compute meter and the weekly `/usage` bar.
 fn gemini_values(snapshot: &UsageSnapshot) -> Vec<String> {
-    provider(snapshot, Provider::Gemini)
+    let windows = provider(snapshot, Provider::Gemini)
         .filter(|usage| matches!(usage.status, ProviderStatus::Ok))
         .and_then(|usage| usage.gemini.as_ref())
-        .and_then(|limits| limits.percent_used)
-        .map_or_else(
-            || vec![placeholder()],
-            |value| vec![window_value("5h", value)],
-        )
+        .map(|limits| {
+            let mut values = Vec::new();
+            if let Some(percent) = limits.percent_used {
+                values.push(window_value("5h", percent));
+            }
+            if let Some(percent) = limits
+                .weekly
+                .as_ref()
+                .and_then(|weekly| weekly.percent_used)
+            {
+                values.push(window_value("W", percent));
+            }
+            values
+        })
+        .unwrap_or_default();
+    if windows.is_empty() {
+        vec![placeholder()]
+    } else {
+        windows
+    }
 }
 
 /// Muse CLI exposes one weekly subscription window and records no local cost to fall back to.
@@ -546,12 +561,43 @@ mod tests {
             limit: Some(1200.0),
             resets_at: None,
             window: Some("short".to_string()),
+            weekly: None,
             fetched_at: Utc.with_ymd_and_hms(2026, 12, 29, 12, 0, 0).unwrap(),
         });
 
         let snapshot = snapshot(vec![gemini]);
 
         assert_eq!(format_title(&snapshot, Some(Favorite::Gemini)), "5h 16%");
+    }
+
+    #[test]
+    fn renders_the_gemini_weekly_window_percentage() {
+        let mut gemini = provider(Provider::Gemini, ProviderStatus::Ok, 0.0, None);
+        gemini.gemini = Some(crate::usage::GeminiLimits {
+            plan: Some("Gemini web".to_string()),
+            percent_used: Some(16.0),
+            used: Some(199.0),
+            remaining: Some(1001.0),
+            limit: Some(1200.0),
+            resets_at: None,
+            window: Some("short".to_string()),
+            weekly: Some(crate::usage::GeminiWindow {
+                percent_used: Some(5.0),
+                used: Some(1140.0),
+                remaining: Some(23052.0),
+                limit: Some(24192.0),
+                resets_at: None,
+                window: Some("weekly".to_string()),
+            }),
+            fetched_at: Utc.with_ymd_and_hms(2026, 12, 29, 12, 0, 0).unwrap(),
+        });
+
+        let snapshot = snapshot(vec![gemini]);
+
+        assert_eq!(
+            format_title(&snapshot, Some(Favorite::Gemini)),
+            "5h 16% · W 5%"
+        );
     }
 
     #[test]
