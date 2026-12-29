@@ -15,6 +15,7 @@ static GROK_ICON: &[u8] = include_bytes!("../icons/grok.png");
 static OPEN_CODE_ICON: &[u8] = include_bytes!("../icons/opencode.png");
 static CODEX_ICON: &[u8] = include_bytes!("../icons/codex.png");
 static MUSE_ICON: &[u8] = include_bytes!("../icons/muse.png");
+static GEMINI_ICON: &[u8] = include_bytes!("../icons/gemini.png");
 
 const EDGE_MARGIN: f64 = 8.0;
 const ICON_GAP: f64 = 6.0;
@@ -47,6 +48,7 @@ pub fn icon_bytes(favorite: Option<Favorite>) -> &'static [u8] {
         Some(Favorite::OpenCode) => OPEN_CODE_ICON,
         Some(Favorite::Codex) => CODEX_ICON,
         Some(Favorite::Muse) => MUSE_ICON,
+        Some(Favorite::Gemini) => GEMINI_ICON,
         None => GAUGE_ICON,
     }
 }
@@ -264,6 +266,7 @@ mod tests {
         assert_eq!(icon_bytes(Some(Favorite::OpenCode)), OPEN_CODE_ICON);
         assert_eq!(icon_bytes(Some(Favorite::Codex)), CODEX_ICON);
         assert_eq!(icon_bytes(Some(Favorite::Muse)), MUSE_ICON);
+        assert_eq!(icon_bytes(Some(Favorite::Gemini)), GEMINI_ICON);
         assert_eq!(icon_bytes(None), GAUGE_ICON);
     }
 

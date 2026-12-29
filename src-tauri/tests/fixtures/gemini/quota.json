@@ -1,0 +1,10 @@
+{
+  "percent_used": 16,
+  "used": 199,
+  "remaining": 1001,
+  "limit": 1200,
+  "resets_at": "2026-12-29T18:00:00Z",
+  "resets_at_unix": 1767031200,
+  "window": "short",
+  "weekly": null
+}

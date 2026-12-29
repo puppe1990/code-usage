@@ -6,6 +6,7 @@ pub mod codex;
 pub mod commandcode;
 pub mod commandcode_api;
 mod commandcode_payload;
+pub mod gemini;
 pub mod grok;
 mod limits_http;
 pub mod muse;
@@ -27,6 +28,7 @@ pub enum Provider {
     OpenCode,
     Codex,
     Muse,
+    Gemini,
 }
 
 impl Provider {
@@ -37,6 +39,7 @@ impl Provider {
             Provider::OpenCode => "OpenCode",
             Provider::Codex => "Codex",
             Provider::Muse => "Muse",
+            Provider::Gemini => "Gemini",
         }
     }
 }
@@ -212,6 +215,20 @@ pub struct MuseLimits {
     pub fetched_at: DateTime<Utc>,
 }
 
+/// Gemini web (Brave session) short ~5h compute meter from `gemini_usage` / qpEbW.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiLimits {
+    pub plan: Option<String>,
+    pub percent_used: Option<f64>,
+    pub used: Option<f64>,
+    pub remaining: Option<f64>,
+    pub limit: Option<f64>,
+    pub resets_at: Option<DateTime<Utc>>,
+    pub window: Option<String>,
+    pub fetched_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ProviderLimits {
     pub grok: Option<GrokLimits>,
@@ -219,6 +236,7 @@ pub struct ProviderLimits {
     pub open_code_go: Option<OpenCodeGoLimits>,
     pub codex: Option<CodexLimits>,
     pub muse: Option<MuseLimits>,
+    pub gemini: Option<GeminiLimits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -243,6 +261,8 @@ pub struct ProviderUsage {
     pub codex: Option<CodexLimits>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muse: Option<MuseLimits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gemini: Option<GeminiLimits>,
 }
 
 impl ProviderUsage {
@@ -268,6 +288,7 @@ impl ProviderUsage {
             open_code_go: limits.open_code_go,
             codex: limits.codex,
             muse: limits.muse,
+            gemini: limits.gemini,
         }
     }
 
@@ -286,6 +307,7 @@ impl ProviderUsage {
             open_code_go: None,
             codex: None,
             muse: None,
+            gemini: None,
         }
     }
 }
@@ -307,6 +329,7 @@ pub fn snapshot(now: DateTime<Local>) -> UsageSnapshot {
             open_code_usage(now),
             codex_usage(now),
             muse_usage(now),
+            gemini_usage(now),
         ],
     }
 }
@@ -406,6 +429,34 @@ fn muse_usage(now: DateTime<Local>) -> ProviderUsage {
     ProviderUsage::from_records(Provider::Muse, None, &[], now, ProviderLimits::default())
 }
 
+/// Gemini card: only the web quota lives online (no local tokens).
+fn gemini_usage(now: DateTime<Local>) -> ProviderUsage {
+    if let Err(CollectError::NotFound(path)) = gemini::quota_argv() {
+        return ProviderUsage::unavailable(Provider::Gemini, CollectError::NotFound(path), None);
+    }
+
+    if let Some(limits) = gemini::cached_limits() {
+        let mut usage = ProviderUsage::from_records(
+            Provider::Gemini,
+            None,
+            &[],
+            now,
+            ProviderLimits {
+                gemini: Some(limits.clone()),
+                ..ProviderLimits::default()
+            },
+        );
+        usage.last_record_at = Some(limits.fetched_at);
+        return usage;
+    }
+
+    if let Some(message) = gemini::last_error() {
+        return ProviderUsage::unavailable(Provider::Gemini, CollectError::Failed(message), None);
+    }
+
+    ProviderUsage::from_records(Provider::Gemini, None, &[], now, ProviderLimits::default())
+}
+
 /// Codex card: the rollout files carry both the turn tokens and the plan windows the CLI last saw.
 fn codex_usage(now: DateTime<Local>) -> ProviderUsage {
     let since = window::start_of_day(now) - Duration::days(31);
@@ -437,6 +488,7 @@ mod smoke_tests {
         commandcode_api::refresh_cache();
         opencode_go::refresh_cache();
         muse::refresh_cache();
+        gemini::refresh_cache();
         let snapshot = snapshot(Local::now());
 
         for usage in &snapshot.providers {
@@ -506,6 +558,15 @@ mod smoke_tests {
                     limits.percent_used,
                     limits.resets_at.map(|reset| reset.to_rfc3339()),
                     limits.status_subtitle,
+                );
+            }
+            if let Some(limits) = &usage.gemini {
+                println!(
+                    "  gemini: plan={:?} {:?}% window={:?} resets_at={:?}",
+                    limits.plan,
+                    limits.percent_used,
+                    limits.window,
+                    limits.resets_at.map(|reset| reset.to_rfc3339()),
                 );
             }
         }

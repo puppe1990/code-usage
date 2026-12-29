@@ -36,6 +36,7 @@ pub fn refresh_and_publish(app: &AppHandle) {
     usage::commandcode_api::refresh_cache();
     usage::opencode_go::refresh_cache();
     usage::muse::refresh_cache();
+    usage::gemini::refresh_cache();
 
     let refreshed = usage::snapshot(Local::now());
     if refreshed.providers != before {
