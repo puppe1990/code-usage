@@ -1,8 +1,8 @@
-//! Gemini web (gemini.google.com) short ~5h quota via the gemini-webapi-mcp CLI.
+//! Gemini web (gemini.google.com) 5h + weekly quota via the gemini-webapi-mcp CLI.
 //! Cached for 5 minutes, keeping the last valid value on failure. Never logs cookies.
 
 use super::cache::LimitsCache;
-use super::{CollectError, GeminiLimits};
+use super::{CollectError, GeminiLimits, GeminiWindow};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -133,28 +133,8 @@ pub fn parse_quota_json(body: &str, now: DateTime<Utc>) -> Result<GeminiLimits, 
         )));
     }
 
-    let percent_used = number_field(&value, "percent_used");
-    let used = number_field(&value, "used");
-    let remaining = number_field(&value, "remaining");
-    let limit = number_field(&value, "limit");
-    let window = value
-        .get("window")
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(str::to_string);
-    let resets_at = value
-        .get("resets_at")
-        .and_then(Value::as_str)
-        .and_then(|text| DateTime::parse_from_rfc3339(text).ok())
-        .map(|parsed| parsed.with_timezone(&Utc))
-        .or_else(|| {
-            value
-                .get("resets_at_unix")
-                .and_then(Value::as_i64)
-                .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
-        });
-
-    if percent_used.is_none() && limit.is_none() {
+    let meter = parse_meter(&value);
+    if meter.percent_used.is_none() && meter.limit.is_none() {
         return Err(CollectError::Failed(
             "gemini-usage: resposta sem percent_used/limit".to_string(),
         ));
@@ -162,14 +142,43 @@ pub fn parse_quota_json(body: &str, now: DateTime<Utc>) -> Result<GeminiLimits, 
 
     Ok(GeminiLimits {
         plan: Some(PLAN_LABEL.to_string()),
-        percent_used,
-        used,
-        remaining,
-        limit,
-        resets_at,
-        window,
+        percent_used: meter.percent_used,
+        used: meter.used,
+        remaining: meter.remaining,
+        limit: meter.limit,
+        resets_at: meter.resets_at,
+        window: meter.window,
+        weekly: value
+            .get("weekly")
+            .filter(|entry| entry.is_object())
+            .map(parse_meter),
         fetched_at: now,
     })
+}
+
+fn parse_meter(value: &Value) -> GeminiWindow {
+    GeminiWindow {
+        percent_used: number_field(value, "percent_used"),
+        used: number_field(value, "used"),
+        remaining: number_field(value, "remaining"),
+        limit: number_field(value, "limit"),
+        window: value
+            .get("window")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string),
+        resets_at: value
+            .get("resets_at")
+            .and_then(Value::as_str)
+            .and_then(|text| DateTime::parse_from_rfc3339(text).ok())
+            .map(|parsed| parsed.with_timezone(&Utc))
+            .or_else(|| {
+                value
+                    .get("resets_at_unix")
+                    .and_then(Value::as_i64)
+                    .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
+            }),
+    }
 }
 
 fn wait_with_timeout(
@@ -345,6 +354,26 @@ mod tests {
             Some(Utc.with_ymd_and_hms(2026, 12, 29, 18, 0, 0).unwrap())
         );
         assert_eq!(limits.fetched_at, now());
+        let weekly = limits.weekly.expect("weekly");
+        assert_eq!(weekly.percent_used, Some(5.0));
+        assert_eq!(weekly.used, Some(1140.0));
+        assert_eq!(weekly.remaining, Some(23052.0));
+        assert_eq!(weekly.limit, Some(24192.0));
+        assert_eq!(weekly.window.as_deref(), Some("weekly"));
+        assert_eq!(
+            weekly.resets_at,
+            Some(Utc.with_ymd_and_hms(2026, 12, 30, 22, 51, 58).unwrap())
+        );
+    }
+
+    #[test]
+    fn ignores_a_null_weekly_window() {
+        let limits = parse_quota_json(
+            r#"{"percent_used":16,"limit":1200,"window":"short","weekly":null}"#,
+            now(),
+        )
+        .expect("limits");
+        assert!(limits.weekly.is_none());
     }
 
     #[test]

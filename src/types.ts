@@ -92,6 +92,15 @@ export interface MuseLimits {
   fetchedAt: string;
 }
 
+export interface GeminiWindow {
+  percentUsed?: number | null;
+  used?: number | null;
+  remaining?: number | null;
+  limit?: number | null;
+  resetsAt?: string | null;
+  window?: string | null;
+}
+
 export interface GeminiLimits {
   plan?: string | null;
   percentUsed?: number | null;
@@ -100,6 +109,7 @@ export interface GeminiLimits {
   limit?: number | null;
   resetsAt?: string | null;
   window?: string | null;
+  weekly?: GeminiWindow | null;
   fetchedAt: string;
 }
 

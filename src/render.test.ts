@@ -350,6 +350,27 @@ describe("panelHtml", () => {
     expect(gemini).not.toContain('class="card-body"');
   });
 
+  it("renders the Gemini weekly window as the largest bar, with 5h below", () => {
+    const withWeekly = structuredClone(snapshot);
+    withWeekly.providers[5].gemini!.weekly = {
+      percentUsed: 5,
+      used: 1140,
+      remaining: 23052,
+      limit: 24192,
+      resetsAt: resetAt,
+      window: "weekly",
+    };
+    const gemini = panelHtml(withWeekly).split('<section class="card"').slice(1)[5];
+
+    expect(gemini).toContain("5% do período semanal");
+    expect(gemini).toContain('class="limit-bar"><div class="limit-fill" style="width:5.0%');
+    expect(gemini).toContain("window-label");
+    expect(gemini).toContain("5h");
+    expect(gemini).toContain("16% · reseta em");
+    expect(gemini).not.toContain("16% da janela de 5h");
+    expect(gemini).not.toContain('class="cost-toggle"');
+  });
+
   it("reports missing Gemini usage data", () => {
     const unused = structuredClone(snapshot);
     unused.providers[5].gemini!.percentUsed = null;

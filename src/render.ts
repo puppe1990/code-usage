@@ -427,6 +427,23 @@ function codexSection(limits: CodexLimits): string {
 function geminiSection(limits: GeminiLimits): string {
   const percent = limits.percentUsed;
   const reset = limits.resetsAt ? formatResetCountdown(limits.resetsAt) : "";
+  const weekly = limits.weekly;
+  const weeklyPercent = weekly?.percentUsed;
+  if (weeklyPercent !== null && weeklyPercent !== undefined) {
+    const fiveHour =
+      percent === null || percent === undefined
+        ? ""
+        : windowRowDetail("5h", percent, reset || "sem reset informado");
+    return `
+    <div class="limit">
+      <div class="limit-heading">
+        <span>${formatPercent(weeklyPercent)} do período semanal</span>
+        <span>${weekly?.resetsAt ? formatResetCountdown(weekly.resetsAt) : ""}</span>
+      </div>
+      ${limitBar(weeklyPercent)}
+      ${fiveHour}
+    </div>`;
+  }
   if (percent === null || percent === undefined) {
     return `
     <div class="limit">

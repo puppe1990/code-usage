@@ -6,5 +6,13 @@
   "resets_at": "2026-12-29T18:00:00Z",
   "resets_at_unix": 1767031200,
   "window": "short",
-  "weekly": null
+  "weekly": {
+    "percent_used": 5,
+    "used": 1140,
+    "remaining": 23052,
+    "limit": 24192,
+    "resets_at": "2026-12-30T22:51:58Z",
+    "resets_at_unix": 1798671118,
+    "window": "weekly"
+  }
 }

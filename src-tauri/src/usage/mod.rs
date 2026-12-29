@@ -215,7 +215,19 @@ pub struct MuseLimits {
     pub fetched_at: DateTime<Utc>,
 }
 
-/// Gemini web (Brave session) short ~5h compute meter from `gemini_usage` / qpEbW.
+/// One Gemini web meter (5h `qpEbW` or weekly `jSf9Qc`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiWindow {
+    pub percent_used: Option<f64>,
+    pub used: Option<f64>,
+    pub remaining: Option<f64>,
+    pub limit: Option<f64>,
+    pub resets_at: Option<DateTime<Utc>>,
+    pub window: Option<String>,
+}
+
+/// Gemini web (Brave session) short ~5h compute meter plus weekly `/usage` bar.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeminiLimits {
@@ -226,6 +238,8 @@ pub struct GeminiLimits {
     pub limit: Option<f64>,
     pub resets_at: Option<DateTime<Utc>>,
     pub window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekly: Option<GeminiWindow>,
     pub fetched_at: DateTime<Utc>,
 }
 
@@ -562,10 +576,14 @@ mod smoke_tests {
             }
             if let Some(limits) = &usage.gemini {
                 println!(
-                    "  gemini: plan={:?} {:?}% window={:?} resets_at={:?}",
+                    "  gemini: plan={:?} {:?}% window={:?} weekly={:?}% resets_at={:?}",
                     limits.plan,
                     limits.percent_used,
                     limits.window,
+                    limits
+                        .weekly
+                        .as_ref()
+                        .and_then(|weekly| weekly.percent_used),
                     limits.resets_at.map(|reset| reset.to_rfc3339()),
                 );
             }
