@@ -27,7 +27,7 @@ const SECRET_MARKERS: &[&str] = &[
     "__Secure-1PSID",
     "PSIDTS",
     "Cookie:",
-    "access_token",
+    "access_token=",
 ];
 
 pub fn default_mcp_dir() -> PathBuf {
@@ -199,6 +199,14 @@ fn wait_with_timeout(
     }
 }
 
+fn gemini_browser() -> String {
+    std::env::var("GEMINI_BROWSER")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "brave".to_string())
+}
+
 fn run_quota_command(argv: &[String], timeout: Duration) -> Result<String, CollectError> {
     let program = argv
         .first()
@@ -207,6 +215,7 @@ fn run_quota_command(argv: &[String], timeout: Duration) -> Result<String, Colle
     if argv.len() > 1 {
         command.args(&argv[1..]);
     }
+    command.env("GEMINI_BROWSER", gemini_browser());
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -417,6 +426,54 @@ mod tests {
                 assert!(!message.contains("secret-sid"));
                 assert!(!message.contains("SAPISID"));
                 assert!(message.contains("gemini.google.com"));
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn fetch_sets_brave_browser_for_the_cli() {
+        let _guard = ENV_LOCK.lock().expect("env lock");
+        std::env::remove_var("GEMINI_BROWSER");
+        let dir = TempDir::new().expect("temp dir");
+        let script = write_script(
+            dir.path(),
+            "#!/bin/sh\nif [ \"$GEMINI_BROWSER\" != \"brave\" ]; then echo \"got ${GEMINI_BROWSER:-empty}\" >&2; exit 1; fi\ncat <<'EOF'\n{\"percent_used\":6,\"used\":72,\"remaining\":1128,\"limit\":1200,\"window\":\"short\"}\nEOF\n",
+        );
+
+        let limits = fetch_limits(
+            &[script.display().to_string()],
+            Duration::from_secs(2),
+            now(),
+        )
+        .expect("limits");
+
+        assert_eq!(limits.percent_used, Some(6.0));
+        assert_eq!(limits.limit, Some(1200.0));
+    }
+
+    #[test]
+    fn keeps_quota_error_when_stderr_mentions_access_token_key() {
+        let dir = TempDir::new().expect("temp dir");
+        let script = write_script(
+            dir.path(),
+            "#!/bin/sh\necho 'Patched client access_token field' >&2\necho 'CheckGeminiQuota recusou a sessão (permissão recusada, código 7).' >&2\nexit 1\n",
+        );
+
+        let error = fetch_limits(
+            &[script.display().to_string()],
+            Duration::from_secs(2),
+            now(),
+        )
+        .expect_err("failed");
+
+        match error {
+            CollectError::Failed(message) => {
+                assert!(
+                    message.contains("código 7"),
+                    "expected the quota error, got {message}"
+                );
+                assert!(!message.contains("logue no Brave"));
             }
             other => panic!("expected Failed, got {other:?}"),
         }
