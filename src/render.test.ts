@@ -158,6 +158,36 @@ const snapshot: UsageSnapshot = {
         fetchedAt: new Date().toISOString(),
       },
     },
+    {
+      provider: "gemini",
+      status: { state: "ok" },
+      today: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      last7d: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      last30d: {
+        costUsd: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+        records: 0,
+      },
+      lastRecordAt: new Date().toISOString(),
+      gemini: {
+        plan: "Gemini web",
+        percentUsed: 16,
+        used: 199,
+        remaining: 1001,
+        limit: 1200,
+        resetsAt: resetAt,
+        window: "short",
+        fetchedAt: new Date().toISOString(),
+      },
+    },
   ],
 };
 
@@ -309,6 +339,23 @@ describe("panelHtml", () => {
     expect(muse).not.toContain('class="card-body"');
   });
 
+  it("renders the Gemini 5h window without a Custo row", () => {
+    const gemini = panelHtml(snapshot).split('<section class="card"').slice(1)[5];
+
+    expect(gemini).toContain('<span class="card-plan">Gemini web</span>');
+    expect(gemini).toContain("16% da janela de 5h");
+    expect(gemini).toContain('class="limit-bar"><div class="limit-fill" style="width:16.0%');
+    expect(gemini).toContain("reseta em");
+    expect(gemini).not.toContain('class="cost-toggle"');
+    expect(gemini).not.toContain('class="card-body"');
+  });
+
+  it("reports missing Gemini usage data", () => {
+    const unused = structuredClone(snapshot);
+    unused.providers[5].gemini!.percentUsed = null;
+    expect(panelHtml(unused)).toContain("Uso da janela de 5h não informado");
+  });
+
   it("reports missing Muse usage data and extra tokens", () => {
     const bare = structuredClone(snapshot);
     delete bare.providers[4].muse;
@@ -342,11 +389,11 @@ describe("panelHtml", () => {
     const html = panelHtml(snapshot);
     const cards = html.split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(6);
     for (const markup of cards) {
       expect(markup).toMatch(/<h2><svg [^>]*class="provider-logo"/);
     }
-    expect(html.match(/class="provider-logo"/g) ?? []).toHaveLength(5);
+    expect(html.match(/class="provider-logo"/g) ?? []).toHaveLength(6);
   });
 
   it("renders one account switch per harness that has an account, with the plan in the tooltip", () => {
@@ -461,11 +508,16 @@ describe("panelHtml", () => {
     const grok = panelHtml(snapshot, null, new Set(), false, { provider: "grok", accounts: [] });
     const codex = panelHtml(snapshot, null, new Set(), false, { provider: "codex", accounts: [] });
     const muse = panelHtml(snapshot, null, new Set(), false, { provider: "muse", accounts: [] });
+    const gemini = panelHtml(snapshot, null, new Set(), false, {
+      provider: "gemini",
+      accounts: [],
+    });
 
     expect(commandCode).toContain("use ccs save &lt;nome&gt;");
     expect(grok).toContain("nenhum perfil salvo em ~/.grok/accounts");
     expect(codex).toContain("use codex-auth login");
     expect(muse).toContain("muse-cli auth export");
+    expect(gemini).toContain("logue no Brave em gemini.google.com");
   });
 
   it("surfaces a switch failure inside the menu", () => {
@@ -505,7 +557,7 @@ describe("panelHtml", () => {
   it("keeps the totals inside the collapsible body of each card that has local data", () => {
     const cards = panelHtml(snapshot).split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(6);
     for (const markup of cards.slice(0, 4)) {
       const body = markup.slice(markup.indexOf('<div class="card-body">'));
 
@@ -514,12 +566,13 @@ describe("panelHtml", () => {
       expect(body).toContain("30 dias");
     }
     expect(cards[4]).not.toContain('<div class="card-body">');
+    expect(cards[5]).not.toContain('<div class="card-body">');
   });
 
   it("puts Custo on its own row, after the plan limits", () => {
     const cards = panelHtml(snapshot).split('<section class="card"').slice(1);
 
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(6);
     for (const markup of cards.slice(0, 4)) {
       const head = markup.slice(0, markup.indexOf("cost-toggle"));
       const custoAt = markup.indexOf('class="cost-toggle"');
@@ -554,9 +607,10 @@ describe("panelHtml", () => {
     expect(html).toContain('data-tab="openCode"');
     expect(html).toContain('data-tab="codex"');
     expect(html).toContain('data-tab="muse"');
+    expect(html).toContain('data-tab="gemini"');
     expect(html).toContain('class="tab active" data-tab="overview"');
     expect(html).not.toContain('class="panel-title"');
-    expect(html.split('<section class="card"').slice(1)).toHaveLength(5);
+    expect(html.split('<section class="card"').slice(1)).toHaveLength(6);
   });
 
   it("shows only the selected harness on its tab", () => {
@@ -572,14 +626,14 @@ describe("panelHtml", () => {
   it("puts the plan on the same row as the updated time, like CodexBar", () => {
     const html = panelHtml(snapshot);
     const cards = html.split('<section class="card"').slice(1);
-    const [command, grok, openCode, codex, muse] = cards.map((markup) =>
+    const [command, grok, openCode, codex, muse, gemini] = cards.map((markup) =>
       markup.slice(
         0,
         markup.indexOf('class="limit"') === -1 ? markup.length : markup.indexOf('class="limit"'),
       ),
     );
 
-    for (const head of [command, grok, openCode, codex, muse]) {
+    for (const head of [command, grok, openCode, codex, muse, gemini]) {
       const title = head.slice(head.indexOf("card-title-row"), head.indexOf("card-sub"));
       const sub = head.slice(head.indexOf("card-sub"));
 
@@ -593,6 +647,7 @@ describe("panelHtml", () => {
     expect(openCode).toContain('<span class="card-plan">OpenCode Go</span>');
     expect(codex).toContain('<span class="card-plan">plus</span>');
     expect(muse).toContain('<span class="card-plan">Muse Free</span>');
+    expect(gemini).toContain('<span class="card-plan">Gemini web</span>');
   });
 
   it("puts the weekly heading above the bar and keeps SuperGrok out of that line", () => {
@@ -628,6 +683,7 @@ describe("panelHtml", () => {
     expect(html).toContain('data-visible="openCode"');
     expect(html).toContain('data-visible="codex"');
     expect(html).toContain('data-visible="muse"');
+    expect(html).toContain('data-visible="gemini"');
   });
 
   it("offers Dark, Light and Translúcido in Settings", () => {
@@ -665,7 +721,7 @@ describe("panelHtml", () => {
     const html = panelHtml(snapshot, null, new Set(), false, null, "overview", true);
 
     expect(html).toContain("Ordem");
-    for (const id of ["commandCode", "grok", "openCode", "codex", "muse"]) {
+    for (const id of ["commandCode", "grok", "openCode", "codex", "muse", "gemini"]) {
       expect(html).toContain(`data-move="up" data-provider="${id}"`);
       expect(html).toContain(`data-move="down" data-provider="${id}"`);
     }
@@ -683,14 +739,18 @@ describe("panelHtml", () => {
   it("moves a harness to another slot in the order", () => {
     expect(
       moveHarnessTo(
-        ["commandCode", "grok", "openCode", "codex", "muse"],
+        ["commandCode", "grok", "openCode", "codex", "muse", "gemini"],
         "commandCode",
         "openCode",
       ),
-    ).toEqual(["grok", "openCode", "commandCode", "codex", "muse"]);
+    ).toEqual(["grok", "openCode", "commandCode", "codex", "muse", "gemini"]);
     expect(
-      moveHarnessTo(["commandCode", "grok", "openCode", "codex", "muse"], "codex", "grok"),
-    ).toEqual(["commandCode", "codex", "grok", "openCode", "muse"]);
+      moveHarnessTo(
+        ["commandCode", "grok", "openCode", "codex", "muse", "gemini"],
+        "codex",
+        "grok",
+      ),
+    ).toEqual(["commandCode", "codex", "grok", "openCode", "muse", "gemini"]);
   });
 
   it("reorders tabs and Overview cards from the settings order", () => {
@@ -711,8 +771,16 @@ describe("panelHtml", () => {
       (match) => match[1],
     );
 
-    expect(tabs).toEqual(["overview", "grok", "codex", "commandCode", "openCode", "muse"]);
-    expect(cards).toEqual(["grok", "codex", "commandCode", "openCode", "muse"]);
+    expect(tabs).toEqual([
+      "overview",
+      "grok",
+      "codex",
+      "commandCode",
+      "openCode",
+      "muse",
+      "gemini",
+    ]);
+    expect(cards).toEqual(["grok", "codex", "commandCode", "openCode", "muse", "gemini"]);
   });
 
   it("hides a harness from Overview and from the tabs", () => {
@@ -731,16 +799,16 @@ describe("panelHtml", () => {
     expect(html).not.toContain('data-provider="grok"');
     expect(html).toContain('data-tab="commandCode"');
     expect(html).toContain('data-provider="commandCode"');
-    expect(html.split('<section class="card"').slice(1)).toHaveLength(4);
+    expect(html.split('<section class="card"').slice(1)).toHaveLength(5);
   });
 
   it("renders one star per harness in the card header", () => {
     const html = panelHtml(snapshot, null);
 
-    for (const id of ["grok", "commandCode", "openCode", "codex", "muse"]) {
+    for (const id of ["grok", "commandCode", "openCode", "codex", "muse", "gemini"]) {
       expect(html).toContain(`data-favorite="${id}"`);
     }
-    expect(html.match(/class="star/g) ?? []).toHaveLength(5);
+    expect(html.match(/class="star/g) ?? []).toHaveLength(6);
     expect(html).not.toContain('class="star active"');
   });
 

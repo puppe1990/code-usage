@@ -143,5 +143,6 @@ writeMark("grok", 44);
 // the Codex mark is an outline, stroked instead of filled
 writeMark("codex", 44);
 writeMark("muse", 44);
+writeMark("gemini", 44);
 
 console.log("icons written to", iconsDir);

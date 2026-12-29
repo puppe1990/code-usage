@@ -166,7 +166,7 @@ pub fn switch_account(
         Provider::OpenCode => usage::opencode_go::forget_limits(),
         // Grok and Codex read the plan windows from what the CLI itself wrote; Muse keeps its
         // own cache until the cookie export changes.
-        Provider::Grok | Provider::Codex | Provider::Muse => {}
+        Provider::Grok | Provider::Codex | Provider::Muse | Provider::Gemini => {}
     }
 
     let handle = app.clone();

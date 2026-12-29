@@ -32,6 +32,9 @@ pub fn list(provider: Provider) -> Result<Vec<Account>, String> {
         Provider::Muse => {
             Err("Muse não tem troca de conta — rode muse-cli auth export".to_string())
         }
+        Provider::Gemini => {
+            Err("Gemini não tem troca de conta — logue no Brave em gemini.google.com".to_string())
+        }
     }
 }
 
@@ -44,6 +47,9 @@ pub fn switch(provider: Provider, name: &str) -> Result<(), String> {
         Provider::Codex => codex::switch(name),
         Provider::Muse => {
             Err("Muse não tem troca de conta — rode muse-cli auth export".to_string())
+        }
+        Provider::Gemini => {
+            Err("Gemini não tem troca de conta — logue no Brave em gemini.google.com".to_string())
         }
     }
 }

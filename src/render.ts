@@ -1,6 +1,7 @@
 import codexMark from "../src-tauri/icons/codex.svg?raw";
 import commandCodeMark from "../src-tauri/icons/command-code.svg?raw";
 import grokMark from "../src-tauri/icons/grok.svg?raw";
+import geminiMark from "../src-tauri/icons/gemini.svg?raw";
 import museMark from "../src-tauri/icons/muse.svg?raw";
 import openCodeMark from "../src-tauri/icons/opencode.svg?raw";
 import {
@@ -18,6 +19,7 @@ import type {
   CodexWindow,
   CommandCodeLimits,
   FavoriteId,
+  GeminiLimits,
   MuseLimits,
   OpenCodeGoLimits,
   Appearance,
@@ -35,6 +37,7 @@ const PROVIDER_LABEL: Record<ProviderUsage["provider"], string> = {
   openCode: "OpenCode",
   codex: "Codex",
   muse: "Muse",
+  gemini: "Gemini",
 };
 
 const PROVIDER_MARK: Record<ProviderUsage["provider"], string> = {
@@ -43,9 +46,17 @@ const PROVIDER_MARK: Record<ProviderUsage["provider"], string> = {
   openCode: openCodeMark.trim(),
   codex: codexMark.trim(),
   muse: museMark.trim(),
+  gemini: geminiMark.trim(),
 };
 
-export const DEFAULT_ORDER: ProviderId[] = ["commandCode", "grok", "openCode", "codex", "muse"];
+export const DEFAULT_ORDER: ProviderId[] = [
+  "commandCode",
+  "grok",
+  "openCode",
+  "codex",
+  "muse",
+  "gemini",
+];
 
 const TAB_LABEL: Record<PanelTab, string> = {
   overview: "Overview",
@@ -54,6 +65,7 @@ const TAB_LABEL: Record<PanelTab, string> = {
   openCode: "Open",
   codex: "Codex",
   muse: "Muse",
+  gemini: "Gemini",
 };
 
 export function harnessOrder(order: readonly ProviderId[] = []): ProviderId[] {
@@ -169,6 +181,7 @@ function accountDetail(usage: ProviderUsage): string | null {
   if (usage.provider === "grok") return usage.grok?.tier ?? null;
   if (usage.provider === "codex") return usage.codex?.plan ?? null;
   if (usage.provider === "muse") return usage.muse?.plan ?? null;
+  if (usage.provider === "gemini") return usage.gemini?.plan ?? null;
   return null;
 }
 
@@ -196,6 +209,7 @@ const ACCOUNT_HINT: Record<ProviderId, string> = {
   openCode: "nenhuma conta Go salva — use ocgs save <nome>",
   codex: "nenhuma conta salva — use codex-auth login",
   muse: "o login é o cookies.txt do muse-cli — rode muse-cli auth export",
+  gemini: "logue no Brave em gemini.google.com",
 };
 
 function accountItem(provider: ProviderId, account: AccountEntry, disabled: boolean): string {
@@ -410,6 +424,28 @@ function codexSection(limits: CodexLimits): string {
     </div>`;
 }
 
+function geminiSection(limits: GeminiLimits): string {
+  const percent = limits.percentUsed;
+  const reset = limits.resetsAt ? formatResetCountdown(limits.resetsAt) : "";
+  if (percent === null || percent === undefined) {
+    return `
+    <div class="limit">
+      <div class="limit-heading">
+        <span>Uso da janela de 5h não informado</span>
+        <span>${escapeHtml(reset)}</span>
+      </div>
+    </div>`;
+  }
+  return `
+    <div class="limit">
+      <div class="limit-heading">
+        <span>${formatPercent(percent)} da janela de 5h</span>
+        <span>${escapeHtml(reset)}</span>
+      </div>
+      ${limitBar(percent)}
+    </div>`;
+}
+
 function museSection(limits: MuseLimits): string {
   const percent = limits.percentUsed;
   const reset = limits.resetsAt
@@ -458,6 +494,7 @@ function planLabel(usage: ProviderUsage): string | null {
   if (usage.openCodeGo) return "OpenCode Go";
   if (usage.codex?.plan) return usage.codex.plan;
   if (usage.muse?.plan) return usage.muse.plan;
+  if (usage.gemini?.plan) return usage.gemini.plan;
   return null;
 }
 
@@ -473,7 +510,7 @@ function card(
   draggable: boolean,
 ): string {
   const showCost = usage.provider !== "grok" && usage.provider !== "codex";
-  const showLocalRows = usage.provider !== "muse";
+  const showLocalRows = usage.provider !== "muse" && usage.provider !== "gemini";
   const isExpanded = expanded.has(usage.provider);
   const updated = usage.lastRecordAt
     ? `atualizado ${formatRelativeTime(usage.lastRecordAt)}`
@@ -501,6 +538,7 @@ function card(
       ${usage.openCodeGo ? openCodeGoSection(usage.openCodeGo) : ""}
       ${usage.codex ? codexSection(usage.codex) : ""}
       ${usage.muse ? museSection(usage.muse) : ""}
+      ${usage.gemini ? geminiSection(usage.gemini) : ""}
       ${grokSection(usage)}
       ${
         showLocalRows

@@ -118,6 +118,18 @@ fn codex_values(snapshot: &UsageSnapshot) -> Vec<String> {
     }
 }
 
+/// Gemini web exposes the short ~5h compute meter and records no local cost to fall back to.
+fn gemini_values(snapshot: &UsageSnapshot) -> Vec<String> {
+    provider(snapshot, Provider::Gemini)
+        .filter(|usage| matches!(usage.status, ProviderStatus::Ok))
+        .and_then(|usage| usage.gemini.as_ref())
+        .and_then(|limits| limits.percent_used)
+        .map_or_else(
+            || vec![placeholder()],
+            |value| vec![window_value("5h", value)],
+        )
+}
+
 /// Muse CLI exposes one weekly subscription window and records no local cost to fall back to.
 fn muse_values(snapshot: &UsageSnapshot) -> Vec<String> {
     provider(snapshot, Provider::Muse)
@@ -161,6 +173,7 @@ fn value_for(snapshot: &UsageSnapshot, favorite: Favorite) -> Vec<String> {
         Favorite::OpenCode => open_code_values(snapshot),
         Favorite::Codex => codex_values(snapshot),
         Favorite::Muse => muse_values(snapshot),
+        Favorite::Gemini => gemini_values(snapshot),
     }
 }
 
@@ -302,6 +315,7 @@ mod tests {
             open_code_go: None,
             codex: None,
             muse: None,
+            gemini: None,
         }
     }
 
@@ -519,6 +533,37 @@ mod tests {
         )]);
 
         assert_eq!(format_title(&snapshot, Some(Favorite::Muse)), "–");
+    }
+
+    #[test]
+    fn renders_the_gemini_short_window_percentage() {
+        let mut gemini = provider(Provider::Gemini, ProviderStatus::Ok, 0.0, None);
+        gemini.gemini = Some(crate::usage::GeminiLimits {
+            plan: Some("Gemini web".to_string()),
+            percent_used: Some(16.0),
+            used: Some(199.0),
+            remaining: Some(1001.0),
+            limit: Some(1200.0),
+            resets_at: None,
+            window: Some("short".to_string()),
+            fetched_at: Utc.with_ymd_and_hms(2026, 12, 29, 12, 0, 0).unwrap(),
+        });
+
+        let snapshot = snapshot(vec![gemini]);
+
+        assert_eq!(format_title(&snapshot, Some(Favorite::Gemini)), "5h 16%");
+    }
+
+    #[test]
+    fn gemini_without_limits_renders_a_placeholder() {
+        let snapshot = snapshot(vec![provider(
+            Provider::Gemini,
+            ProviderStatus::Ok,
+            0.0,
+            None,
+        )]);
+
+        assert_eq!(format_title(&snapshot, Some(Favorite::Gemini)), "–");
     }
 
     #[test]
